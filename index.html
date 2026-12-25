@@ -102,12 +102,16 @@ let scelto=lim(+memoria.leggi('scelto',0)||0,0,2);
 
 /* ============================ TELA E VISTA ============================ */
 const cv=$('#gioco'), X=cv.getContext('2d');
-let VW=1280, VH=720, S=1;
+let VW=1280, VH=720, S=1, largo=0; // largo: 0 = visuale di gioco, 1 = visuale ampia del finale
 function misura(){
   const d=Math.min(devicePixelRatio||1,1.75), w=innerWidth||1280, h=innerHeight||720;
   cv.width=w*d; cv.height=h*d;
-  VH=720; VW=VH*w/h;
-  if(VW<760){VW=760;VH=760*h/w}
+  inquadra();
+}
+function inquadra(){ // sui telefoni la visuale è più vicina
+  const w=innerWidth||1280,h=innerHeight||720,minL=520+240*largo;
+  VH=h<500?560+160*largo:720;VW=VH*w/h;
+  if(VW<minL){VW=minL;VH=minL*h/w}
   S=cv.width/VW;
 }
 addEventListener('resize',misura); misura();
@@ -689,7 +693,10 @@ function disegnaSfondo(t){
   const lx=VW*.72-cam.x*.012,ly=150;const lk=1-accesa;luce(X,lx,ly,330,'#cdeeff',.55*lk);luce(X,lx,ly,120,'#ffffff',.6*lk);X.globalAlpha=lk;tondo(X,lx,ly,40,'#f6fcff');X.globalAlpha=1;
   strati.forEach((s,i)=>{
     const o=-((cam.x*s.f)%LW+LW)%LW,y=lim(VH-LH+110-(cam.y+100)*s.f*.24,VH-LH,60);
-    for(let x=o;x<VW;x+=LW)X.drawImage(s.t,x,y);
+    for(let x=o;x<VW;x+=LW){X.drawImage(s.t,x,y);
+      // schermi alti: tronchi e terreno proseguono fino ai bordi
+      if(y>0)X.drawImage(s.t,0,1,s.t.width,1,x,0,LW,y+1);
+      if(y+LH<VH)X.drawImage(s.t,0,s.t.height-2,s.t.width,1,x,y+LH-1,LW,VH-y-LH+2)}
     if(i===1||i===2){ // raggi di luna tra gli alberi
       X.globalCompositeOperation='lighter';
       for(let k=0;k<4;k++){const x=((k*430-cam.x*s.f*1.1+i*190)%1700+1700)%1700-200,a=.05+.035*Math.sin(t*.5+k*2+i);
@@ -753,7 +760,7 @@ function disegnaMondo(t){
   }
   // cartelli
   X.textAlign='center';X.font='italic 23px "Palatino Linotype",Palatino,Georgia,serif';
-  for(const c of cartelli){const a=lim(1.5-Math.abs(c[0]-P.x)/330,0,1);if(a){X.globalAlpha=a;X.fillStyle='#04102680';X.fillText(c[2],c[0]+1,c[1]+2);X.fillStyle='#f3fbff';X.fillText(c[2],c[0],c[1]);X.globalAlpha=1}}
+  for(const c of cartelli){const a=lim(1.5-Math.abs(c[0]-P.x)/330,0,1);if(a){X.globalAlpha=a;scriviCartello(c);X.globalAlpha=1}}
   if(vedo(ALBERO_X,0,500))disegnaAlbero(t);
   for(const l of lanterne)if(vedo(l.x)){
     X.strokeStyle='#1a2c4a';X.lineWidth=5;X.lineCap='round';X.beginPath();X.moveTo(l.x,l.y);X.lineTo(l.x,l.y-78);X.quadraticCurveTo(l.x,l.y-94,l.x+17,l.y-90);X.stroke();
@@ -955,7 +962,9 @@ function elimina(n,y){n.vita=0;suona('puf');scossa=Math.max(scossa,5);sprizza(n.
 
 /* ============================ RITRATTO DEL FOTOGRAMMA ============================ */
 function aggiornaCamera(dt){
-  const avanti=stato==='fine'?230:P.f*95+P.vx*.13+(valanga.viva?70:0);
+  const meta=stato==='fine'?1:0;
+  if(largo!==meta){const px=cam.x+VW/2,py=cam.y+VH*.63;largo=meta>largo?Math.min(1,largo+dt*.7):0;inquadra();cam.x=px-VW/2;cam.y=py-VH*.63}
+  const avanti=stato==='fine'?230:(P.f*95+P.vx*.13+(valanga.viva?70:0))*Math.min(1,VW/900);
   const tx=P.x+avanti-VW*.5,ty=stato==='fine'?60-VH*.9:P.y-VH*.63+lim(P.vy*.06,-20,60);
   cam.x+=(tx-cam.x)*(1-Math.exp(-dt*3.4));cam.y+=(ty-cam.y)*(1-Math.exp(-dt*(P.vy>500?7:4)));cam.x=lim(cam.x,-330,14260-VW);
 }
@@ -981,18 +990,25 @@ function disegna(dt){
   disegnaValanga(t);
   // abisso nebbioso, primo piano, neve
   const fy=760-cam.y,g=X.createLinearGradient(0,fy-330,0,fy+260);g.addColorStop(0,'#5fb4dc00');g.addColorStop(1,'#0a2445f0');X.fillStyle=g;X.fillRect(0,Math.max(0,fy-330),VW,VH);
-  const o=-((cam.x*1.35)%2400+2400)%2400;X.globalAlpha=.85*(1-accesa);for(let x=o;x<VW;x+=2400)X.drawImage(PRIMO,x,VH-740-lim((cam.y+100)*.05,-18,18));X.globalAlpha=1;
+  const o=-((cam.x*1.35)%2400+2400)%2400;X.globalAlpha=.85*(1-accesa);const py=lim((cam.y+100)*.05,-18,18);for(let x=o;x<VW;x+=2400){ // rami appesi in alto, abeti in basso
+    X.drawImage(PRIMO,0,0,2400,380,x,-20-py,2400,380);X.drawImage(PRIMO,0,380,2400,380,x,VH-360-py,2400,380)}X.globalAlpha=1;
   X.fillStyle='#fff';for(const f of fiocchi){f.y+=dt*(.05+.06*f.z);f.x+=dt*Math.sin(t*.7+f.f)*.014-(valanga.viva?dt*.12:0);if(f.y>1)f.y-=1;
     const x=(((f.x*VW-cam.x*f.z*.75)%VW)+VW)%VW,y=(((f.y*VH-cam.y*f.z*.5)%VH)+VH)%VH;X.globalAlpha=.3+.4*Math.min(1,f.z);X.beginPath();X.arc(x,y,f.z*1.9,0,TAU);X.fill()}X.globalAlpha=1;
-  const w=X.createRadialGradient(VW/2,VH*.5,VH*.42,VW/2,VH*.5,VW*.72);w.addColorStop(0,'#02081400');w.addColorStop(1,'#020814b8');X.fillStyle=w;X.fillRect(0,0,VW,VH);
+  const w=X.createRadialGradient(VW/2,VH*.5,Math.min(VW,VH)*.42,VW/2,VH*.5,Math.hypot(VW,VH)*.627);w.addColorStop(0,'#02081400');w.addColorStop(1,'#020814b8');X.fillStyle=w;X.fillRect(0,0,VW,VH);
   if(lampo>0){lampo-=dt;X.globalAlpha=lim(lampo,0,.35);X.fillStyle='#ff8fae';X.fillRect(0,0,VW,VH);X.globalAlpha=1}
   if(stato==='gioco'||stato==='pausa')disegnaHud(t,dt);
+}
+function scriviCartello([cx,cy,testo]){ // va a capo e resta dentro lo schermo
+  const righe=[''];
+  for(const p of testo.split(' ')){const k=righe.length-1,u=righe[k]?righe[k]+' '+p:p;if(righe[k]&&X.measureText(u).width>VW*.72)righe.push(p);else righe[k]=u}
+  const m=Math.max(...righe.map(q=>X.measureText(q).width))/2+18,x=lim(cx,cam.x+m,cam.x+VW-m);
+  righe.forEach((q,i)=>{const y=cy-(righe.length-1-i)*32;X.fillStyle='#04102680';X.fillText(q,x+1,y+2);X.fillStyle='#f3fbff';X.fillText(q,x,y)});
 }
 function disegnaHud(t,dt){
   for(let i=0;i<P.e.vita;i++){const x=38+i*34;if(i<P.vita){luce(X,x,38,27,'#ff7f9a',.7);cuore(X,x,38,1.25,'#ffe1e8')}else cuore(X,x,38,1.25,'#0a1a3680')}
   X.font='23px "Palatino Linotype",Palatino,Georgia,serif';X.textAlign='left';luce(X,38,78,24,'#ffdf7a',1);tondo(X,38,78,4.5,'#fff');X.fillStyle='#fff';X.fillText(nLuci,58,86);
   palline.forEach((p,i)=>{const x=VW-34-(4-i)*30;if(p.presa)luce(X,x,38,30,p.col,.7);tondo(X,x,38,8.5,p.presa?p.col:'#0a1a3690')});
-  if(messaggio){messaggio.t-=dt;X.globalAlpha=lim(messaggio.t*1.6,0,1);X.textAlign='center';X.font='36px "Palatino Linotype",Palatino,Georgia,serif';X.strokeStyle='#04102699';X.lineWidth=7;X.lineJoin='round';X.strokeText(messaggio.s,VW/2,VH*.2);X.fillStyle='#fff';X.fillText(messaggio.s,VW/2,VH*.2);X.globalAlpha=1;if(messaggio.t<=0)messaggio=null}
+  if(messaggio){messaggio.t-=dt;X.globalAlpha=lim(messaggio.t*1.6,0,1);X.textAlign='center';X.font='36px "Palatino Linotype",Palatino,Georgia,serif';X.strokeStyle='#04102699';X.lineWidth=7;X.lineJoin='round';const lm=X.measureText(messaggio.s).width;if(lm>VW-40)X.font=36*(VW-40)/lm+'px "Palatino Linotype",Palatino,Georgia,serif';X.strokeText(messaggio.s,VW/2,VH*.2);X.fillStyle='#fff';X.fillText(messaggio.s,VW/2,VH*.2);X.globalAlpha=1;if(messaggio.t<=0)messaggio=null}
 }
 
 /* ============================ AUDIO (tutto sintetizzato) ============================ */

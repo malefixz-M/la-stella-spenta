@@ -49,6 +49,14 @@
   #tocco button.giu{background:#5fb8ff80}
   body.touch.inGioco #tocco{display:flex}
   body.touch .tasti{display:none}
+  #gira{position:fixed;inset:0;z-index:50;display:none;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:28px;
+    text-align:center;background:radial-gradient(circle at 50% 40%,#16406b,#071328 75%);color:#f3fbff}
+  body.verticale #gira{display:flex}
+  #gira h2{margin:0}#gira p{margin:0;max-width:26ch;font-size:18px;line-height:1.45}
+  #gira svg{width:130px;height:130px;overflow:visible}
+  #gira .tel{transform-origin:50px 50px;animation:giraTel 2.8s ease-in-out infinite}
+  @keyframes giraTel{0%,20%{transform:rotate(0)}55%,85%{transform:rotate(-90deg)}100%{transform:rotate(0)}}
+  @media(prefers-reduced-motion:reduce){#gira .tel{animation:none;transform:rotate(-90deg)}}
   @media(max-height:480px){#menu p,#menu .tasti{display:none}.carta{padding-bottom:8px}.carta small{margin-top:4px}}
 </style>
 </head>
@@ -68,6 +76,12 @@
   <div class="tasti"><kbd>←</kbd> <kbd>→</kbd> muovi · <kbd>Spazio</kbd> salta · <kbd>Shift</kbd> scatto · <kbd>X</kbd> luce di Tillo · <kbd>P</kbd> pausa · <kbd>M</kbd> audio</div>
 </main>
 
+<div id="gira" role="dialog" aria-modal="true" aria-labelledby="giraTitolo">
+  <svg viewBox="0 0 100 100" aria-hidden="true"><g class="tel"><rect x="29" y="10" width="42" height="80" rx="8" fill="#0a1a36" stroke="#ffe08a" stroke-width="4"/><path d="M50 32l5 11 12 1-9 8 3 12-11-6-11 6 3-12-9-8 12-1z" fill="#ffe08a"/></g></svg>
+  <h2 id="giraTitolo">Gira il telefono</h2>
+  <p>Si gioca in orizzontale: ruota lo schermo per cominciare.</p>
+  <button id="btnGira" class="vai" hidden>Schermo intero</button>
+</div>
 <div id="pausa" class="schermo via">
   <h2>Pausa</h2>
   <div class="riga"><button class="vai" id="btnRiprendi">Riprendi</button><button class="vai altro" id="btnMenu">Cambia personaggio</button></div>
@@ -102,15 +116,16 @@ let scelto=lim(+memoria.leggi('scelto',0)||0,0,2);
 
 /* ============================ TELA E VISTA ============================ */
 const cv=$('#gioco'), X=cv.getContext('2d');
-let VW=1280, VH=720, S=1, largo=0; // largo: 0 = visuale di gioco, 1 = visuale ampia del finale
+let VW=1280, VH=720, S=1, alto=720, rapido=0; // alto: altezza inquadrata (piccola = vicina); rapido: 0 fermo, 1 in corsa
+const dito=matchMedia('(pointer:coarse)').matches, telefono=()=>innerHeight<500;
 function misura(){
   const d=Math.min(devicePixelRatio||1,1.75), w=innerWidth||1280, h=innerHeight||720;
   cv.width=w*d; cv.height=h*d;
-  inquadra();
+  inquadra(alto);
 }
-function inquadra(){ // sui telefoni la visuale è più vicina
-  const w=innerWidth||1280,h=innerHeight||720,minL=520+240*largo;
-  VH=h<500?560+160*largo:720;VW=VH*w/h;
+function inquadra(H){
+  const w=innerWidth||1280,h=innerHeight||720,minL=H*760/720;
+  VH=H;VW=VH*w/h;
   if(VW<minL){VW=minL;VH=minL*h/w}
   S=cv.width/VW;
 }
@@ -962,18 +977,28 @@ function elimina(n,y){n.vita=0;suona('puf');scossa=Math.max(scossa,5);sprizza(n.
 
 /* ============================ RITRATTO DEL FOTOGRAMMA ============================ */
 function aggiornaCamera(dt){
-  const meta=stato==='fine'?1:0;
-  if(largo!==meta){const px=cam.x+VW/2,py=cam.y+VH*.63;largo=meta>largo?Math.min(1,largo+dt*.7):0;inquadra();cam.x=px-VW/2;cam.y=py-VH*.63}
+  // da fermi la camera è vicina, in corsa si allontana di 1,5 volte
+  const vicino=telefono()?360:480,veloce=menoMoto||valanga.viva||Math.abs(P.vx)>VEL*.8||P.vy>520?1:0;
+  rapido+=(veloce-rapido)*(1-Math.exp(-dt*(veloce?2.6:1.3)));
+  const meta=stato==='fine'?720:vicino*(1+.5*rapido);
+  if(Math.abs(alto-meta)>.05){ // lo zoom tiene fermo il personaggio sullo schermo
+    const kx=(P.x-cam.x)/VW,ky=(P.y-cam.y)/VH;alto+=(meta-alto)*(1-Math.exp(-dt*(stato==='fine'?1.6:3.5)));inquadra(alto);cam.x=P.x-kx*VW;cam.y=P.y-ky*VH}
   const avanti=stato==='fine'?230:(P.f*95+P.vx*.13+(valanga.viva?70:0))*Math.min(1,VW/900);
   const tx=P.x+avanti-VW*.5,ty=stato==='fine'?60-VH*.9:P.y-VH*.63+lim(P.vy*.06,-20,60);
   cam.x+=(tx-cam.x)*(1-Math.exp(-dt*3.4));cam.y+=(ty-cam.y)*(1-Math.exp(-dt*(P.vy>500?7:4)));cam.x=lim(cam.x,-330,14260-VW);
 }
 const posaDi=()=>({f:P.f,t:P.t,ph:P.ph,run:P.run,air:P.air,vy:P.vy,dash:P.dash>0?1:0,wall:P.muro&&P.vy>0?1:0,glide:P.plana?1:0,wave:stato==='fine'&&accesa>=1?1:0,sq:P.sq});
+// sfondo, neve e indicatori hanno una vista propria: non seguono lo zoom del gioco
+function conVista(f){
+  const v=[VW,VH,S,cam.x,cam.y];inquadra(Math.max(alto,telefono()?560:720));
+  cam.x+=(v[0]-VW)/2;cam.y+=(v[1]-VH)*.63;X.setTransform(S,0,0,S,0,0);f();
+  [VW,VH,S,cam.x,cam.y]=v;X.setTransform(S,0,0,S,0,0);
+}
 function disegna(dt){
   const t=orologio;X.setTransform(S,0,0,S,0,0);
   if(stato==='fine'&&fineVista){fotoT+=dt;return disegnaFoto(fotoT)}
-  disegnaSfondo(t);
-  scossa*=Math.exp(-dt*6);const q=menoMoto?0:scossa;
+  conVista(()=>disegnaSfondo(t));
+  scossa*=Math.exp(-dt*6);const q=menoMoto?0:scossa*VH/720;
   X.save();X.translate(-cam.x+caso(-q,q),-cam.y+caso(-q,q));
   disegnaMondo(t);
   // gli altri due aspettano accanto all'albero
@@ -990,6 +1015,7 @@ function disegna(dt){
   disegnaValanga(t);
   // abisso nebbioso, primo piano, neve
   const fy=760-cam.y,g=X.createLinearGradient(0,fy-330,0,fy+260);g.addColorStop(0,'#5fb4dc00');g.addColorStop(1,'#0a2445f0');X.fillStyle=g;X.fillRect(0,Math.max(0,fy-330),VW,VH);
+  conVista(()=>{
   const o=-((cam.x*1.35)%2400+2400)%2400;X.globalAlpha=.85*(1-accesa);const py=lim((cam.y+100)*.05,-18,18);for(let x=o;x<VW;x+=2400){ // rami appesi in alto, abeti in basso
     X.drawImage(PRIMO,0,0,2400,380,x,-20-py,2400,380);X.drawImage(PRIMO,0,380,2400,380,x,VH-360-py,2400,380)}X.globalAlpha=1;
   X.fillStyle='#fff';for(const f of fiocchi){f.y+=dt*(.05+.06*f.z);f.x+=dt*Math.sin(t*.7+f.f)*.014-(valanga.viva?dt*.12:0);if(f.y>1)f.y-=1;
@@ -997,6 +1023,7 @@ function disegna(dt){
   const w=X.createRadialGradient(VW/2,VH*.5,Math.min(VW,VH)*.42,VW/2,VH*.5,Math.hypot(VW,VH)*.627);w.addColorStop(0,'#02081400');w.addColorStop(1,'#020814b8');X.fillStyle=w;X.fillRect(0,0,VW,VH);
   if(lampo>0){lampo-=dt;X.globalAlpha=lim(lampo,0,.35);X.fillStyle='#ff8fae';X.fillRect(0,0,VW,VH);X.globalAlpha=1}
   if(stato==='gioco'||stato==='pausa')disegnaHud(t,dt);
+  });
 }
 function scriviCartello([cx,cy,testo]){ // va a capo e resta dentro lo schermo
   const righe=[''];
@@ -1073,7 +1100,18 @@ addEventListener('keydown',e=>{
 addEventListener('keyup',e=>{if(TASTI[e.code])premi(TASTI[e.code],false)});
 addEventListener('blur',()=>{rilascia();pausa(true)});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pausa(true)});
-if(matchMedia('(pointer:coarse)').matches)document.body.classList.add('touch');
+if(dito)document.body.classList.add('touch');
+// sul telefono si gioca solo in orizzontale
+function controllaVerso(){
+  const su=(dito||navigator.maxTouchPoints>0&&innerWidth<600)&&innerHeight>innerWidth;
+  document.body.classList.toggle('verticale',su);if(su)pausa(true);
+}
+addEventListener('resize',controllaVerso);controllaVerso();
+// schermo intero già ruotato, utile con la rotazione automatica bloccata
+if(document.documentElement.requestFullscreen&&screen.orientation?.lock){
+  $('#btnGira').hidden=false;
+  $('#btnGira').onclick=async()=>{try{await document.documentElement.requestFullscreen();await screen.orientation.lock('landscape')}catch{}};
+}
 document.querySelectorAll('#tocco button').forEach(b=>{
   const f=(g)=>e=>{e.preventDefault();b.classList.toggle('giu',g);premi(b.dataset.t,g)};
   b.addEventListener('pointerdown',f(true));for(const n of['pointerup','pointercancel','pointerleave'])b.addEventListener(n,f(false));
@@ -1095,6 +1133,7 @@ function disegnaAnteprime(t,dt){
     if(a.k>.05){a.c.globalAlpha=a.k;disegnaGatto(a.c,75,70+Math.sin(t*2)*8,1,t,.5,2.1*a.k);a.c.globalAlpha=1}});
 }
 function inizia(){
+  rapido=0;inquadra(alto=telefono()?360:480);
   avviaAudio();document.activeElement?.blur();rilascia();nLuci=0;volo=[];fineVista=false;nuovaPartita();stato='gioco';document.body.classList.add('inGioco');mostra('#menu',false);mostra('#fine',false);mostra('#pausa',false);
 }
 function alMenu(){stato='menu';nuovaPartita();document.body.classList.remove('inGioco');mostra('#menu',true);mostra('#fine',false);mostra('#pausa',false)}
@@ -1110,7 +1149,7 @@ $('#btnGioca').onclick=inizia;$('#btnAncora').onclick=inizia;$('#btnRiprendi').o
 const DT=1/120;let prima=0,resto=0;
 function avanza(dt){
   if(stato==='gioco'||stato==='fine'){resto+=dt;while(resto>=DT){resto-=DT;passo(DT)}aggiornaCamera(dt)}
-  else if(stato==='menu'){orologio+=dt;cam.x=300+orologio*26%5000;cam.y=-60}
+  else if(stato==='menu'){if(alto!==720)inquadra(alto=720);orologio+=dt;cam.x=300+orologio*26%5000;cam.y=-60}
 }
 function ciclo(ora){
   const dt=Math.min(.05,(ora-prima)/1000||0);prima=ora;avanza(dt);disegna(stato==='pausa'?0:dt);if(stato==='menu')disegnaAnteprime(orologio,dt);requestAnimationFrame(ciclo);
